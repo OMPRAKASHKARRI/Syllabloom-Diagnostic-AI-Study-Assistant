@@ -1,4 +1,4 @@
-# Intellina – AI-Powered Diagnostic Study Assistant
+# SyllaBloom – AI-Powered Diagnostic Study Assistant
 
 An intelligent learning platform that helps students understand their syllabus, analyze previous question papers, identify learning gaps, and prepare effectively through AI-powered study assistance, quizzes, and personalized revision plans.
 
