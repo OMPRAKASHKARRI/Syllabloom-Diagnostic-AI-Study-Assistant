@@ -9,7 +9,7 @@ async function main() {
   const recovered = await recoverInterruptedDocuments();
   if (recovered) logger.warn(`Marked ${recovered} interrupted document(s) as failed`);
 
-  const server = app.listen(env.PORT, () => logger.info(`Intellina API listening on :${env.PORT} (${env.NODE_ENV})`));
+  const server = app.listen(env.PORT, () => logger.info(`Syllabloom API listening on :${env.PORT} (${env.NODE_ENV})`));
   // Keep-alive must exceed the proxy's idle timeout (Render/most load balancers: 60s) or idle sockets get
   // reset mid-request, which surfaces as ECONNRESET on the client.
   server.keepAliveTimeout = 65 * 1000;

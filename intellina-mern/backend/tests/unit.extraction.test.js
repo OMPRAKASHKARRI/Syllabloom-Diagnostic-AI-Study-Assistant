@@ -1,4 +1,7 @@
-const { extractText, detectType } = require('../src/services/document/extractor');
+const fs = require('fs');
+const path = require('path');
+const { extractText, detectType, pdfReadError } = require('../src/services/document/extractor');
+const { chunkPages } = require('../src/services/rag/chunking');
 
 // Builds a minimal but valid multi-page PDF (Helvetica text) with correct xref offsets.
 function buildPdf(pageTexts) {
@@ -29,6 +32,9 @@ describe('document extraction', () => {
     expect(r.pages[0]).toContain('Encapsulation hides internal state');
     expect(r.pages[1]).toContain('Inheritance allows reuse');
     expect(r.text).toContain('Inheritance');
+    const chunks = chunkPages(r.pages, { size: 50, overlap: 0 });
+    expect(chunks.some((chunk) => chunk.page === 1)).toBe(true);
+    expect(chunks.some((chunk) => chunk.page === 2 && chunk.text.includes('Inheritance'))).toBe(true);
   });
   it('extracts and cleans TXT', async () => {
     const r = await extractText(Buffer.from('Hello   world\r\n\r\n\r\n\r\nSecond paragraph that is long enough.'), 'a.txt');
@@ -38,7 +44,23 @@ describe('document extraction', () => {
   it('rejects fake PDFs, binary TXT and files without readable text', async () => {
     expect(() => detectType(Buffer.from('hello'), 'x.pdf')).toThrow(/not a valid PDF/);
     expect(() => detectType(Buffer.from([1, 0, 2]), 'x.txt')).toThrow(/binary/);
+    await expect(extractText(Buffer.alloc(0), 'empty.pdf')).rejects.toMatchObject({ status: 422, message: 'The uploaded file is empty' });
     await expect(extractText(Buffer.from('   '), 'empty.txt')).rejects.toMatchObject({ status: 422 });
     await expect(extractText(Buffer.from('%PDF-1.4 garbage that is not a pdf'), 'bad.pdf')).rejects.toMatchObject({ status: 422 });
+    expect(pdfReadError({ name: 'PasswordException' })).toMatchObject({ status: 422, message: expect.stringMatching(/password-protected/i) });
   });
+});
+
+const pdfRegressionSamples = [
+  'DBMS_Syllabus.pdf',
+  'DBMS_Syllabus_Fixed.pdf',
+  'DBMS_Study_Material.pdf',
+];
+const regressionTest = process.env.PDF_REGRESSION_FIXTURE_DIR ? it.each(pdfRegressionSamples) : it.skip.each(pdfRegressionSamples);
+
+regressionTest('extracts supplied PDF regression sample %s', async (filename) => {
+  const buffer = fs.readFileSync(path.join(process.env.PDF_REGRESSION_FIXTURE_DIR, filename));
+  const result = await extractText(buffer, filename);
+  expect(result.pageCount).toBeGreaterThan(0);
+  expect(result.text.length).toBeGreaterThan(30);
 });

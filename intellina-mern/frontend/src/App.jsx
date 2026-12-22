@@ -1,8 +1,11 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import AppLayout from './components/AppLayout';
+import { Spinner } from './components/ui';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import Landing from './pages/Landing';
 import Dashboard from './pages/Dashboard';
 import Documents from './pages/Documents';
 import UploadDocuments from './pages/UploadDocuments';
@@ -17,14 +20,21 @@ import Revision from './pages/Revision';
 import Analytics from './pages/Analytics';
 import Profile from './pages/Profile';
 
+function HomeRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <Spinner label="Restoring your session…" />;
+  return user ? <Navigate to="/dashboard" replace /> : <Landing />;
+}
+
 export default function App() {
   return (
     <Routes>
+      <Route path="/" element={<HomeRoute />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
-          <Route index element={<Dashboard />} />
+          <Route path="dashboard" element={<Dashboard />} />
           <Route path="documents" element={<Documents />} />
           <Route path="documents/upload" element={<UploadDocuments />} />
           <Route path="topic-map" element={<TopicMap />} />

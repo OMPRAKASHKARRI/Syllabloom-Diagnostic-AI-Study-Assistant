@@ -15,13 +15,21 @@ async function retrieve({ userId, query, topK = env.TOP_K, topicMapId, documentI
   if (documentIds?.length) scope._id = { $in: documentIds };
   if (topicMapId) scope.topicMap = topicMapId;
   const docs = await Document.find({ ...scope, status: 'ready' }).select('originalName').lean();
-  const uploadedStudyDocumentCount = isDev ? await Document.countDocuments(scope) : undefined;
+  let uploadedStudyDocumentCount;
+  let scopedStudyDocumentCount;
+  if (isDev) {
+    [uploadedStudyDocumentCount, scopedStudyDocumentCount] = await Promise.all([
+      Document.countDocuments({ user: userId, category: 'study_material' }),
+      Document.countDocuments(scope),
+    ]);
+  }
 
   if (!docs.length) {
     if (isDev) {
       logger.info('[RAG] Retrieval diagnostics', {
         userId: String(userId),
         uploadedStudyDocumentCount,
+        scopedStudyDocumentCount,
         readyStudyDocumentCount: 0,
         storedChunkCount: 0,
         chunksWithEmbeddingsCount: 0,
@@ -87,6 +95,7 @@ async function retrieve({ userId, query, topK = env.TOP_K, topicMapId, documentI
     logger.info('[RAG] Retrieval diagnostics', {
       userId: String(userId),
       uploadedStudyDocumentCount,
+      scopedStudyDocumentCount,
       readyStudyDocumentCount: docs.length,
       storedChunkCount: storedChunkStats?.storedChunkCount || 0,
       chunksWithEmbeddingsCount: storedChunkStats?.chunksWithEmbeddingsCount || 0,

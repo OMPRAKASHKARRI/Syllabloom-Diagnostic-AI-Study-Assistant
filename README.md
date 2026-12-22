@@ -1,14 +1,14 @@
-# SyllaBloom – AI-Powered Diagnostic Study Assistant
+# Syllabloom – AI-Powered Diagnostic Study Assistant
 
 An intelligent learning platform that helps students understand their syllabus, analyze previous question papers, identify learning gaps, and prepare effectively through AI-powered study assistance, quizzes, and personalized revision plans.
 
 ## 🚀 Overview
 
-**Intellina** is an AI-powered diagnostic study assistant designed to make academic preparation more structured, personalized, and effective.
+**Syllabloom** is an AI-powered diagnostic study assistant designed to make academic preparation more structured, personalized, and effective.
 
 It combines Large Language Models (LLMs), Retrieval-Augmented Generation (RAG), document processing, and performance analytics to help students understand what to study, identify areas that need improvement, and plan their preparation.
 
-Instead of providing generic AI responses, Intellina uses uploaded study materials to generate context-aware answers and personalized learning recommendations.
+Instead of providing generic AI responses, Syllabloom uses uploaded study materials to generate context-aware answers and personalized learning recommendations.
 
 ## ✨ Key Features
 
@@ -85,7 +85,7 @@ Instead of providing generic AI responses, Intellina uses uploaded study materia
 
 ## 🏗️ System Architecture
 
-Intellina follows a client-server architecture with an AI-powered document retrieval pipeline.
+Syllabloom follows a client-server architecture with an AI-powered document retrieval pipeline.
 
 ```text
                   STUDENT
@@ -126,7 +126,7 @@ Intellina follows a client-server architecture with an AI-powered document retri
                REACT FRONTEND
 ```
 
-## 🧠 How RAG Works in Intellina
+## 🧠 How RAG Works in Syllabloom
 
 The AI Study Assistant uses Retrieval-Augmented Generation to generate answers grounded in the student's uploaded materials.
 
@@ -199,7 +199,7 @@ intellina-mern/
 
 Make sure you have the following installed:
 
-- Node.js
+- Node.js 20.16+
 - npm
 - MongoDB Atlas account or a MongoDB instance
 - Groq API key
@@ -302,9 +302,11 @@ The planned deployment architecture is:
 
 Production deployment requires configuring the appropriate environment variables, frontend API URL, backend CORS settings, database network access, and document storage.
 
+The backend requires Node.js 20.16+ (22.3+ is recommended). Configure the Render service to use a supported Node.js version and install the backend dependencies from `backend/package-lock.json` when deploying.
+
 ## 🎯 Project Goals
 
-Intellina aims to:
+Syllabloom aims to:
 
 - Make syllabus understanding easier.
 - Reduce manual effort in analyzing previous question papers.

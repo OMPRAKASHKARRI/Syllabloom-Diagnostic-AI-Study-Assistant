@@ -1,5 +1,7 @@
+const crypto = require('crypto');
 const Document = require('../../models/Document');
 const logger = require('../../utils/logger');
+const AppError = require('../../utils/AppError');
 const { getStorage } = require('./storage');
 const { extractText, detectType } = require('./extractor');
 const { indexDocument } = require('../rag/indexer');
@@ -18,6 +20,13 @@ async function processDocument(documentId) {
     await doc.save();
 
     const buffer = await getStorage().get(doc.storageKey);
+    if (!Buffer.isBuffer(buffer)) {
+      throw new AppError(422, 'Stored document bytes are invalid. Upload the file again.');
+    }
+    const checksum = crypto.createHash('sha256').update(buffer).digest('hex');
+    if ((doc.size !== undefined && buffer.length !== doc.size) || checksum !== doc.checksum) {
+      throw new AppError(422, 'Stored document bytes do not match the original upload. Delete this document and upload the file again.');
+    }
     const { text, pages, pageCount } = await extractText(buffer, doc.originalName);
     doc.text = text;
     doc.charCount = text.length;

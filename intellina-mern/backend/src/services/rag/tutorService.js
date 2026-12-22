@@ -13,7 +13,7 @@ const schema = z.object({
   usedSources: z.array(z.coerce.number().int()).default([]),
 });
 
-const SYSTEM = `You are Intellina, a study tutor. Answer the student's question using ONLY the numbered CONTEXT excerpts from their uploaded study materials.
+const SYSTEM = `You are Syllabloom, a study tutor. Answer the student's question using ONLY the numbered CONTEXT excerpts from their uploaded study materials.
 Rules:
 - If the context does not contain enough information to answer, set "insufficientContext": true and say briefly what is missing. Do NOT answer from outside knowledge.
 - Never invent facts, formulas, definitions or page numbers that are not in the context.
@@ -46,7 +46,10 @@ async function ask({ userId, question, conversationId, topicMapId, documentIds }
 
   let reply;
   if (!documentCount) {
-    reply = { answer: NO_DOCS_MSG, insufficientContext: true, sources: [] };
+    const answer = topicMapId
+      ? `No processed study materials are linked to ${subject}. When uploading study material, select this subject under "Belongs to subject".`
+      : NO_DOCS_MSG;
+    reply = { answer, insufficientContext: true, sources: [] };
   } else if (!results.length || results[0].score < env.MIN_SIMILARITY) {
     if (env.NODE_ENV === 'development') {
       logger.info('[RAG] No context passed to Groq', {
@@ -56,7 +59,10 @@ async function ask({ userId, question, conversationId, topicMapId, documentIds }
         minSimilarity: env.MIN_SIMILARITY,
       });
     }
-    reply = { answer: NO_CONTEXT_MSG, insufficientContext: true, sources: [] };
+    const answer = topicMapId
+      ? `I found processed study materials for ${subject}, but no relevant content for this question.`
+      : NO_CONTEXT_MSG;
+    reply = { answer, insufficientContext: true, sources: [] };
   } else {
     const relevant = results.filter((r) => r.score >= env.MIN_SIMILARITY);
     const context = relevant.map((r, i) => `[${i + 1}] (${r.documentName}${r.page ? `, p.${r.page}` : ''})\n${r.text}`).join('\n\n');
@@ -84,7 +90,11 @@ async function ask({ userId, question, conversationId, topicMapId, documentIds }
     };
   }
 
-  if (!convo) convo = new TutorConversation({ user: userId, topicMap: topicMapId || undefined, title: question.slice(0, 60), messages: [] });
+  if (!convo) {
+    convo = new TutorConversation({ user: userId, topicMap: topicMapId || undefined, title: question.slice(0, 60), messages: [] });
+  } else if (topicMapId !== undefined) {
+    convo.topicMap = topicMapId || undefined;
+  }
   convo.messages.push({ role: 'user', content: question });
   convo.messages.push({ role: 'assistant', content: reply.answer, insufficientContext: reply.insufficientContext, sources: reply.sources });
   await convo.save();

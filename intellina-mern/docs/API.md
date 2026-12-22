@@ -1,4 +1,4 @@
-# Intellina REST API
+# Syllabloom REST API
 
 Base URL: `/api` (e.g. `http://localhost:5000/api`). JSON in/out. Auth: `Authorization: Bearer <token>` on everything except register/login and `/health`.
 Errors: `{ "success": false, "message": "…", "details"?: [...] }` with a meaningful status (400 validation, 401 auth, 404 not found/not yours, 409 duplicate/conflict, 413 too large, 422 unreadable document, 429 rate limited, 502 AI failure).

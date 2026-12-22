@@ -7,6 +7,7 @@ const request = require('supertest');
 const mongoose = require('mongoose');
 const llm = require('../src/services/ai/llm');
 const jobQueue = require('../src/utils/jobQueue');
+const { getStorage } = require('../src/services/document/storage');
 const app = require('../src/app');
 
 let mongod;
@@ -101,6 +102,24 @@ describe('auth', () => {
     expect(me.status).toBe(200);
     expect(me.body.user.email).toBe(A.email);
   });
+  it('changes the password, invalidates the old token, and returns a fresh session', async () => {
+    const previousToken = tokenA;
+    const changed = await request(app).patch('/api/auth/me').set(auth(tokenA)).send({
+      currentPassword: A.password,
+      newPassword: 'new-password123',
+    });
+    expect(changed.status).toBe(200);
+    expect(changed.body.user.password).toBeUndefined();
+    expect(changed.body.user.tokenVersion).toBeUndefined();
+    expect((await request(app).get('/api/auth/me').set(auth(previousToken))).status).toBe(401);
+    expect((await request(app).get('/api/auth/me').set(auth(changed.body.token))).status).toBe(200);
+
+    const stored = await mongoose.model('User').findOne({ email: A.email }).select('+password');
+    expect(stored.password).not.toBe('new-password123');
+    expect(await stored.comparePassword('new-password123')).toBe(true);
+
+    tokenA = changed.body.token;
+  });
   it('logout invalidates the token server-side', async () => {
     const t = (await request(app).post('/api/auth/login').send({ email: B.email, password: B.password })).body.token;
     expect((await request(app).post('/api/auth/logout').set(auth(t))).status).toBe(200);
@@ -147,9 +166,36 @@ describe('documents, topic map, past papers', () => {
     studyDocId = doc._id;
     expect(doc.status).toBe('ready');
     expect(doc.chunkCount).toBeGreaterThan(1);
+    const storedDoc = await mongoose.model('Document').findById(studyDocId);
+    expect(String(storedDoc.topicMap)).toBe(String(mapId));
     const chunks = await mongoose.model('DocumentChunk').find({ document: studyDocId }).select('+embedding');
     expect(chunks).toHaveLength(doc.chunkCount);
     expect(chunks[0].embedding).toHaveLength(384);
+  });
+
+  it('retries a failed document using the complete original stored bytes', async () => {
+    const original = Buffer.from(STUDY);
+    const doc = await mongoose.model('Document').findById(studyDocId);
+    await expect(getStorage().get(doc.storageKey)).resolves.toEqual(original);
+
+    await getStorage().put(doc.storageKey, Buffer.from(`${STUDY} corrupted`), 'text/plain');
+    await mongoose.model('Document').updateOne({ _id: studyDocId }, { status: 'failed', error: 'Test retry' });
+    const rejectedRetry = await request(app).post(`/api/documents/${studyDocId}/reprocess`).set(auth(tokenA));
+    expect(rejectedRetry.status).toBe(200);
+    await jobQueue.idle();
+    const failed = await mongoose.model('Document').findById(studyDocId);
+    expect(failed).toMatchObject({
+      status: 'failed',
+      error: expect.stringMatching(/bytes do not match the original upload/i),
+    });
+
+    await getStorage().put(doc.storageKey, original, 'text/plain');
+    const retry = await request(app).post(`/api/documents/${studyDocId}/reprocess`).set(auth(tokenA));
+    expect(retry.status).toBe(200);
+    await jobQueue.idle();
+    const processed = await mongoose.model('Document').findById(studyDocId);
+    expect(processed).toMatchObject({ status: 'ready', checksum: doc.checksum, size: original.length });
+    expect(await mongoose.model('DocumentChunk').countDocuments({ document: studyDocId })).toBe(processed.chunkCount);
   });
 
   it('analyses past papers and computes weightage from real marks', async () => {
@@ -172,11 +218,12 @@ describe('documents, topic map, past papers', () => {
 
 describe('RAG tutor', () => {
   it('answers from retrieved chunks with citations', async () => {
-    const res = await request(app).post('/api/tutor/ask').set(auth(tokenA)).send({ question: 'What is encapsulation in a class?' });
+    const res = await request(app).post('/api/tutor/ask').set(auth(tokenA)).send({ question: 'What is encapsulation in a class?', topicMapId: mapId });
     expect(res.status).toBe(200);
     expect(res.body.insufficientContext).toBe(false);
     expect(res.body.sources.length).toBeGreaterThan(0);
     expect(res.body.sources[0].documentName).toBe('notes.txt');
+    expect(res.body.sources.every((source) => source.documentName === 'notes.txt')).toBe(true);
   });
   it('retrieves a known topic from uploaded study material', async () => {
     const res = await request(app).post('/api/tutor/ask').set(auth(tokenA)).send({ question: 'Explain method overriding' });
@@ -192,6 +239,7 @@ describe('RAG tutor', () => {
     const scoped = await request(app).post('/api/tutor/ask').set(auth(tokenA)).send({ question, topicMapId: mapId });
     expect(scoped.status).toBe(200);
     expect(scoped.body.insufficientContext).toBe(true);
+    expect(scoped.body.answer).toMatch(/processed study materials.*no relevant content/i);
 
     const unscoped = await request(app).post('/api/tutor/ask').set(auth(tokenA)).send({
       question,
@@ -201,6 +249,8 @@ describe('RAG tutor', () => {
     expect(unscoped.status).toBe(200);
     expect(unscoped.body.insufficientContext).toBe(false);
     expect(unscoped.body.sources.some((source) => source.documentName === 'plants.txt')).toBe(true);
+    const conversation = await request(app).get(`/api/tutor/conversations/${scoped.body.conversationId}`).set(auth(tokenA));
+    expect(conversation.body.conversation.topicMap).toBeFalsy();
   });
   it('does not call the LLM when nothing relevant is retrieved', async () => {
     const spy = llm.chatCompletion;
@@ -283,6 +333,10 @@ describe('user data isolation', () => {
     expect((await request(app).get(`/api/documents/${studyDocId}`).set(auth(tokenB))).status).toBe(404);
     expect((await request(app).delete(`/api/documents/${studyDocId}`).set(auth(tokenB))).status).toBe(404);
     expect((await request(app).get(`/api/topic-maps/${mapId}`).set(auth(tokenB))).status).toBe(404);
+    expect((await request(app).post('/api/tutor/ask').set(auth(tokenB)).send({
+      question: 'Explain encapsulation carefully',
+      topicMapId: mapId,
+    })).status).toBe(404);
     expect((await request(app).get(`/api/quizzes/${quizId}`).set(auth(tokenB))).status).toBe(404);
     expect((await request(app).post(`/api/quizzes/${quizId}/submit`).set(auth(tokenB)).send({ answers: [] })).status).toBe(404);
     expect((await request(app).get('/api/analytics/dashboard').set(auth(tokenB))).body.totals.documents).toBe(0);

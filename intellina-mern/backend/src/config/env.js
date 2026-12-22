@@ -42,6 +42,32 @@ const schema = z
     if (v.CHUNK_OVERLAP >= v.CHUNK_SIZE) {
       ctx.addIssue({ code: 'custom', message: 'CHUNK_OVERLAP must be smaller than CHUNK_SIZE' });
     }
+    if (v.NODE_ENV === 'production') {
+      const invalidOrigin = v.CLIENT_ORIGIN.split(',').some((value) => {
+        try {
+          const origin = new URL(value.trim());
+          const hostname = origin.hostname.toLowerCase().replace(/\.$/, '');
+          return (
+            origin.protocol !== 'https:' ||
+            origin.username !== '' ||
+            origin.password !== '' ||
+            origin.pathname !== '/' ||
+            origin.search !== '' ||
+            origin.hash !== '' ||
+            hostname === 'localhost' ||
+            hostname.endsWith('.localhost') ||
+            hostname === '::1' ||
+            hostname === '[::1]' ||
+            /^127(?:\.\d{1,3}){3}$/.test(hostname)
+          );
+        } catch {
+          return true;
+        }
+      });
+      if (invalidOrigin) {
+        ctx.addIssue({ code: 'custom', path: ['CLIENT_ORIGIN'], message: 'Production CLIENT_ORIGIN entries must use HTTPS and cannot point to a loopback host' });
+      }
+    }
     if (v.STORAGE_PROVIDER === 's3') {
       for (const k of ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY']) {
         if (!v[k]) ctx.addIssue({ code: 'custom', message: `${k} is required when STORAGE_PROVIDER=s3` });

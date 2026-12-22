@@ -6,6 +6,7 @@ export default {
       fontFamily: {
         sans: ['"Public Sans"', 'system-ui', 'sans-serif'],
         serif: ['Literata', 'Georgia', 'serif'],
+        landing: ['Inter', 'system-ui', 'sans-serif'],
       },
       colors: {
         ink: { 950: '#0E1822', 900: '#14202B', 700: '#2C3A47', 600: '#445463', 500: '#5B6B7A', 400: '#7F8D9A', 300: '#A8B3BD', 200: '#D5DCE2', 100: '#E8EDF1', 50: '#F3F6F8' },
