@@ -329,7 +329,7 @@ describe('quiz → evaluation → gap report → revision plan → analytics', (
 describe('user data isolation', () => {
   it("never exposes one user's data to another", async () => {
     const bobDocs = await request(app).get('/api/documents').set(auth(tokenB));
-    expect(bobDocs.body.documents).toEqual([]);
+    expect(bobDocs.body.documents.filter((document) => !document.isDemo)).toEqual([]);
     expect((await request(app).get(`/api/documents/${studyDocId}`).set(auth(tokenB))).status).toBe(404);
     expect((await request(app).delete(`/api/documents/${studyDocId}`).set(auth(tokenB))).status).toBe(404);
     expect((await request(app).get(`/api/topic-maps/${mapId}`).set(auth(tokenB))).status).toBe(404);
@@ -357,6 +357,194 @@ describe('user data isolation', () => {
   it('deleting a document removes its chunks', async () => {
     expect((await request(app).delete(`/api/documents/${studyDocId}`).set(auth(tokenA))).status).toBe(200);
     expect(await mongoose.model('DocumentChunk').countDocuments({ document: studyDocId })).toBe(0);
+  });
+});
+
+describe('DBMS demo workspace', () => {
+  let dbmsMapA, dbmsMapB;
+
+  it('seeds the shared PDF resources once and reuses their embeddings', async () => {
+    const { initializeDemoWorkspace, DEMO_PROCESSING_STALE_MS } = require('../src/services/demoWorkspace');
+    const { recoverInterruptedDocuments } = require('../src/services/document/processor');
+    const { getEmbeddingProvider } = require('../src/services/embedding');
+    const { extractText } = require('../src/services/document/extractor');
+    const { indexDocument } = require('../src/services/rag/indexer');
+    const Document = mongoose.model('Document');
+    const syllabus = await Document.create({
+      isDemo: true,
+      demoKey: 'dbms-syllabus',
+      originalName: 'DBMS Syllabus.pdf',
+      category: 'syllabus',
+      mimeType: 'application/pdf',
+      size: 100,
+      checksum: require('crypto').createHash('sha256').update('stale syllabus').digest('hex'),
+      storageProvider: 'assets',
+      storageKey: 'demo/dbms-syllabus.pdf',
+      status: 'failed',
+    });
+    const syllabusBuffer = require('fs').readFileSync(require('path').join(__dirname, '../assets/demo/dbms-syllabus.pdf'));
+    const { pages } = await extractText(syllabusBuffer, 'dbms-syllabus.pdf');
+    const preservedChunkCount = await indexDocument({
+      userId: null,
+      documentId: syllabus._id,
+      pages,
+      isPdf: true,
+    });
+    const preservedChunks = await mongoose.model('DocumentChunk')
+      .find({ document: syllabus._id })
+      .select('+embedding')
+      .sort({ index: 1 });
+    await Document.collection.updateOne(
+      { _id: syllabus._id },
+      {
+        $set: {
+          status: 'processing',
+          analysisStatus: 'processing',
+          updatedAt: new Date(Date.now() - DEMO_PROCESSING_STALE_MS - 1000),
+        },
+      }
+    );
+    expect(await recoverInterruptedDocuments()).toBe(1);
+    expect(await Document.findById(syllabus._id)).toMatchObject({ status: 'failed', analysisStatus: 'processing' });
+
+    const provider = getEmbeddingProvider();
+    const embed = jest.spyOn(provider, 'embed');
+    llm.chatCompletion.mockClear();
+
+    await initializeDemoWorkspace();
+    const resources = await Document.find({ isDemo: true }).sort({ demoKey: 1 });
+    expect(resources).toHaveLength(3);
+    expect(resources.every((document) => document.status === 'ready')).toBe(true);
+    expect(resources.every((document) => document.chunkCount > 0)).toBe(true);
+    expect(await mongoose.model('DocumentChunk').countDocuments({ user: null })).toBeGreaterThan(0);
+    expect(embed).toHaveBeenCalledTimes(2);
+    expect(llm.chatCompletion).not.toHaveBeenCalled();
+    const recoveredSyllabus = resources.find((document) => document.demoKey === 'dbms-syllabus');
+    expect(recoveredSyllabus).toMatchObject({ status: 'ready', analysisStatus: 'none', chunkCount: preservedChunkCount });
+    const recoveredSyllabusChunks = await mongoose.model('DocumentChunk')
+      .find({ document: syllabus._id })
+      .select('+embedding')
+      .sort({ index: 1 });
+    expect(recoveredSyllabusChunks.map((chunk) => chunk.embedding)).toEqual(preservedChunks.map((chunk) => chunk.embedding));
+
+    const recentPaper = resources.find((document) => document.demoKey === 'dbms-past-paper');
+    await Document.collection.updateOne(
+      { _id: recentPaper._id },
+      { $set: { status: 'processing', updatedAt: new Date() } }
+    );
+    expect(await recoverInterruptedDocuments()).toBe(0);
+    expect((await Document.findById(recentPaper._id)).status).toBe('processing');
+    await Document.collection.updateOne({ _id: recentPaper._id }, { $set: { status: 'ready' } });
+
+    await initializeDemoWorkspace();
+    expect(await Document.countDocuments({ isDemo: true })).toBe(3);
+    expect(embed).toHaveBeenCalledTimes(2);
+    embed.mockRestore();
+  });
+
+  it('marks demo processing failures as failed, logs the cause, and retains existing chunks', async () => {
+    const { initializeDemoWorkspace } = require('../src/services/demoWorkspace');
+    const { getEmbeddingProvider, setEmbeddingProvider } = require('../src/services/embedding');
+    const logger = require('../src/utils/logger');
+    const Document = mongoose.model('Document');
+    const material = await Document.findOne({ isDemo: true, demoKey: 'dbms-study-material' });
+    const chunksBefore = await mongoose.model('DocumentChunk')
+      .find({ document: material._id })
+      .select('+embedding')
+      .sort({ index: 1 });
+    await Document.updateOne({ _id: material._id }, { $set: { status: 'failed' } });
+
+    const provider = getEmbeddingProvider();
+    const embedError = new Error('test embedding failure');
+    setEmbeddingProvider({ model: 'failing-test-model', embed: jest.fn().mockRejectedValue(embedError) });
+    const errorLog = jest.spyOn(logger, 'error');
+    try {
+      await initializeDemoWorkspace();
+      const failed = await Document.findById(material._id);
+      expect(failed).toMatchObject({ status: 'failed', error: 'Demo resource processing failed unexpectedly' });
+      expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('dbms-study-material'), embedError);
+      const chunksAfter = await mongoose.model('DocumentChunk')
+        .find({ document: material._id })
+        .select('+embedding')
+        .sort({ index: 1 });
+      expect(chunksAfter.map((chunk) => chunk.embedding)).toEqual(chunksBefore.map((chunk) => chunk.embedding));
+    } finally {
+      setEmbeddingProvider(provider);
+      errorLog.mockRestore();
+    }
+
+    await initializeDemoWorkspace();
+    expect((await Document.findById(material._id)).status).toBe('ready');
+  });
+
+  it('activates a predefined personal map idempotently for each user', async () => {
+    expect((await request(app).post('/api/demo/activate')).status).toBe(401);
+    const first = await request(app).post('/api/demo/activate').set(auth(tokenA));
+    const repeated = await request(app).post('/api/demo/activate').set(auth(tokenA));
+    const otherUser = await request(app).post('/api/demo/activate').set(auth(tokenB));
+
+    expect(first.status).toBe(200);
+    expect(repeated.body.topicMap._id).toBe(first.body.topicMap._id);
+    expect(otherUser.status).toBe(200);
+    expect(otherUser.body.topicMap._id).not.toBe(first.body.topicMap._id);
+    expect(first.body.topicMap).toMatchObject({
+      subject: 'DBMS',
+      model: 'predefined-demo-map-v1',
+      topics: expect.arrayContaining([expect.objectContaining({ name: 'Unit 1: Database fundamentals and architecture' })]),
+    });
+    dbmsMapA = first.body.topicMap._id;
+    dbmsMapB = otherUser.body.topicMap._id;
+  });
+
+  it('keeps resources authenticated, shared, downloadable, and read-only', async () => {
+    expect((await request(app).get('/api/demo/resources')).status).toBe(401);
+    expect((await request(app).get('/api/demo/resources/dbms-syllabus/download')).status).toBe(401);
+    const listing = await request(app).get('/api/demo/resources').set(auth(tokenA));
+    expect(listing.status).toBe(200);
+    expect(listing.body.resources).toHaveLength(3);
+    expect(listing.body.resources.every((resource) => resource.status === 'ready' && resource.isDemo)).toBe(true);
+    const aliceDocuments = (await request(app).get('/api/documents').set(auth(tokenA))).body.documents;
+    const bobDocuments = (await request(app).get('/api/documents').set(auth(tokenB))).body.documents;
+    expect(aliceDocuments.filter((document) => document.isDemo)).toHaveLength(3);
+    expect(bobDocuments.filter((document) => document.isDemo)).toHaveLength(3);
+    expect(aliceDocuments.some((document) => document.originalName === 'notes.txt')).toBe(false);
+    expect(bobDocuments.some((document) => document.originalName === 'plants.txt')).toBe(false);
+
+    const syllabus = listing.body.resources.find((resource) => resource.demoKey === 'dbms-syllabus');
+    expect((await request(app).post(`/api/documents/${syllabus._id}/reprocess`).set(auth(tokenA))).status).toBe(403);
+    expect((await request(app).delete(`/api/documents/${syllabus._id}`).set(auth(tokenA))).status).toBe(403);
+    const download = await request(app).get('/api/demo/resources/dbms-syllabus/download').set(auth(tokenB));
+    expect(download.status).toBe(200);
+    expect(download.headers['content-type']).toMatch(/application\/pdf/);
+    expect(download.body.subarray(0, 5).toString()).toBe('%PDF-');
+    expect((await mongoose.model('Document').findById(syllabus._id)).status).toBe('ready');
+  });
+
+  it('retrieves shared material only for the selected DBMS map and includes the sample paper in DBMS analysis', async () => {
+    const { retrieve } = require('../src/services/rag/retriever');
+    const alice = await mongoose.model('User').findOne({ email: A.email });
+    const unrelated = await retrieve({ userId: alice._id, query: 'ACID transactions', topicMapId: mapId, minScore: -1 });
+    expect(unrelated.results.some((result) => result.documentName === 'DBMS Study Material.pdf')).toBe(false);
+
+    const dbms = await retrieve({ userId: alice._id, query: 'ACID transactions', topicMapId: dbmsMapA, minScore: -1 });
+    expect(dbms.results.length).toBeGreaterThan(0);
+    expect(dbms.results.every((result) => result.documentName === 'DBMS Study Material.pdf')).toBe(true);
+
+    const quiz = await request(app).post('/api/quizzes/generate').set(auth(tokenA)).send({
+      topicMapId: dbmsMapA,
+      topics: ['Unit 5: Transactions, concurrency, and recovery'],
+      numQuestions: 2,
+      difficulty: 'medium',
+    });
+    expect(quiz.status).toBe(201);
+    expect(quiz.body.quiz.subject).toBe('DBMS');
+
+    const analysis = await request(app).post('/api/past-papers/analyze').set(auth(tokenA)).send({ topicMapId: dbmsMapA });
+    expect(analysis.status).toBe(201);
+    expect(analysis.body.analysis.paperCount).toBe(2);
+    expect(analysis.body.analysis.documents).toHaveLength(2);
+    const samplePaper = await mongoose.model('Document').findOne({ isDemo: true, demoKey: 'dbms-past-paper' });
+    expect(analysis.body.analysis.documents.map(String)).toContain(String(samplePaper._id));
   });
 });
 

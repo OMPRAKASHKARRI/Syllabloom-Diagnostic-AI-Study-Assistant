@@ -30,6 +30,7 @@ const schema = z
     CHUNK_SIZE: z.coerce.number().int().min(200).default(1000),
     CHUNK_OVERLAP: z.coerce.number().int().min(0).default(150),
     MAX_UPLOAD_MB: z.coerce.number().positive().default(15),
+    DEMO_WORKSPACE_ENABLED: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
     STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
     STORAGE_DIR: z.string().default('./storage'),
     S3_BUCKET: z.string().optional(),

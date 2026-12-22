@@ -4,7 +4,9 @@ const CATEGORIES = ['syllabus', 'study_material', 'past_paper'];
 
 const documentSchema = new mongoose.Schema(
   {
-    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
+    isDemo: { type: Boolean, default: false, index: true },
+    demoKey: { type: String, enum: ['dbms-syllabus', 'dbms-study-material', 'dbms-past-paper'] },
     originalName: { type: String, required: true },
     category: { type: String, enum: CATEGORIES, required: true },
     mimeType: String,
@@ -29,6 +31,7 @@ const documentSchema = new mongoose.Schema(
 
 // Prevents processing the same file twice for the same user + category.
 documentSchema.index({ user: 1, category: 1, checksum: 1 }, { unique: true });
+documentSchema.index({ demoKey: 1 }, { unique: true, partialFilterExpression: { isDemo: true } });
 
 module.exports = mongoose.model('Document', documentSchema);
 module.exports.CATEGORIES = CATEGORIES;

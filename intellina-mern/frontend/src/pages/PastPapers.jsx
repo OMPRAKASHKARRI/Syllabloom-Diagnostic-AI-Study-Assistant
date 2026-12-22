@@ -25,7 +25,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { documentsApi, pastPaperApi } from '../api';
+import { documentsApi, pastPaperApi, topicMapApi } from '../api';
 import { errorMessage } from '../api/client';
 import useAsync from '../hooks/useAsync';
 import { useToast } from '../context/ToastContext';
@@ -230,9 +230,10 @@ export default function PastPapers() {
   const [runError, setRunError] = useState('');
   const { data, loading, error, reload } = useAsync(async () => {
     if (!subject) return null;
-    const [analysisResponse, documentResponse] = await Promise.all([
+    const [analysisResponse, documentResponse, mapResponse] = await Promise.all([
       pastPaperApi.list(subject),
       documentsApi.list('past_paper'),
+      topicMapApi.get(subject),
     ]);
     if (!Array.isArray(analysisResponse?.analyses)) {
       throw new Error('The server returned an invalid past-paper analysis response.');
@@ -252,15 +253,17 @@ export default function PastPapers() {
       subjectId: subject,
       analysis,
       papers: documentResponse.documents,
+      subjectName: mapResponse.topicMap.subject,
     };
   }, [subject]);
 
   const currentData = data?.subjectId === subject ? data : null;
   const allPapers = currentData?.papers || [];
   const subjectPapers = useMemo(() => allPapers.filter((paper) => {
+    if (paper.isDemo) return currentData?.subjectName === 'DBMS' && paper.demoKey === 'dbms-past-paper';
     const topicMapId = typeof paper.topicMap === 'string' ? paper.topicMap : paper.topicMap?._id;
     return !topicMapId || String(topicMapId) === String(subject);
-  }), [allPapers, subject]);
+  }), [allPapers, currentData?.subjectName, subject]);
   const readyPapers = subjectPapers.filter((paper) => paper.status === 'ready');
   const processingPapers = subjectPapers.filter((paper) => paper.status === 'processing');
   const failedPapers = subjectPapers.filter((paper) => paper.status === 'failed');

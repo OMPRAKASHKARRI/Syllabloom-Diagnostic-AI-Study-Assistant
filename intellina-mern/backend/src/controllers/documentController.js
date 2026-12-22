@@ -11,6 +11,7 @@ const logger = require('../utils/logger');
 const { getStorage } = require('../services/document/storage');
 const { detectType } = require('../services/document/extractor');
 const { processDocument } = require('../services/document/processor');
+const { listDemoDocuments } = require('../services/demoWorkspace');
 
 exports.upload = asyncHandler(async (req, res) => {
   if (!req.file) throw new AppError(400, 'No file received. Send multipart/form-data with a "file" field.');
@@ -46,19 +47,28 @@ exports.upload = asyncHandler(async (req, res) => {
 exports.list = asyncHandler(async (req, res) => {
   const filter = { user: req.user._id };
   if (req.query.category) filter.category = req.query.category;
-  const documents = await Document.find(filter).sort({ createdAt: -1 }).populate('topicMap', 'subject');
+  const [ownedDocuments, demoDocuments] = await Promise.all([
+    Document.find(filter).sort({ createdAt: -1 }).populate('topicMap', 'subject'),
+    listDemoDocuments(),
+  ]);
+  const documents = [...ownedDocuments, ...demoDocuments.filter((document) => !req.query.category || document.category === req.query.category)]
+    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
   res.json({ success: true, documents });
 });
 
 exports.get = asyncHandler(async (req, res) => {
-  const document = await Document.findOne({ _id: req.params.id, user: req.user._id });
+  const document = await Document.findOne({
+    _id: req.params.id,
+    $or: [{ user: req.user._id }, { isDemo: true }],
+  });
   if (!document) throw new AppError(404, 'Document not found');
   res.json({ success: true, document });
 });
 
 exports.reprocess = asyncHandler(async (req, res) => {
-  const doc = await Document.findOne({ _id: req.params.id, user: req.user._id });
+  const doc = await Document.findOne({ _id: req.params.id, $or: [{ user: req.user._id }, { isDemo: true }] });
   if (!doc) throw new AppError(404, 'Document not found');
+  if (doc.isDemo) throw new AppError(403, 'Shared demo documents are read-only');
   if (doc.status === 'processing') throw new AppError(409, 'This document is already being processed');
   doc.status = 'processing';
   doc.error = undefined;
@@ -68,8 +78,9 @@ exports.reprocess = asyncHandler(async (req, res) => {
 });
 
 exports.remove = asyncHandler(async (req, res) => {
-  const doc = await Document.findOne({ _id: req.params.id, user: req.user._id });
+  const doc = await Document.findOne({ _id: req.params.id, $or: [{ user: req.user._id }, { isDemo: true }] });
   if (!doc) throw new AppError(404, 'Document not found');
+  if (doc.isDemo) throw new AppError(403, 'Shared demo documents are read-only');
   await DocumentChunk.deleteMany({ document: doc._id });
   if (doc.category === 'syllabus') {
     const maps = await TopicMap.find({ user: req.user._id, document: doc._id }).select('_id');

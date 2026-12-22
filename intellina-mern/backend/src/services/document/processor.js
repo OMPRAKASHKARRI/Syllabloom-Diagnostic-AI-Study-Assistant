@@ -6,6 +6,7 @@ const { getStorage } = require('./storage');
 const { extractText, detectType } = require('./extractor');
 const { indexDocument } = require('../rag/indexer');
 const { generateForDocument } = require('../topicMapService');
+const { DEMO_PROCESSING_STALE_MS } = require('../demoWorkspace');
 
 /**
  * Runs in the background job queue (never on the request path). Always leaves the document in a terminal
@@ -58,11 +59,24 @@ async function processDocument(documentId) {
 /** On boot, anything still 'processing' was interrupted by a restart. */
 async function recoverInterruptedDocuments() {
   const res = await Document.updateMany(
-    { status: 'processing' },
+    { status: 'processing', isDemo: { $ne: true } },
     { status: 'failed', error: 'Processing was interrupted by a server restart. Use "Retry" to process it again.' }
   );
-  await Document.updateMany({ analysisStatus: 'processing' }, { analysisStatus: 'failed', analysisError: 'Interrupted by a server restart. Retry topic analysis.' });
-  return res.modifiedCount;
+  const staleDemoDocuments = await Document.updateMany(
+    {
+      status: 'processing',
+      isDemo: true,
+      updatedAt: { $lt: new Date(Date.now() - DEMO_PROCESSING_STALE_MS) },
+    },
+    {
+      $set: {
+        status: 'failed',
+        error: 'Demo document processing was interrupted by a server restart. Retrying initialization.',
+      },
+    }
+  );
+  await Document.updateMany({ analysisStatus: 'processing', isDemo: { $ne: true } }, { analysisStatus: 'failed', analysisError: 'Interrupted by a server restart. Retry topic analysis.' });
+  return res.modifiedCount + staleDemoDocuments.modifiedCount;
 }
 
 module.exports = { processDocument, recoverInterruptedDocuments };

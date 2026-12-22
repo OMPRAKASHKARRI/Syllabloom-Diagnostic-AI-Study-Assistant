@@ -1,5 +1,6 @@
 const Document = require('../../models/Document');
 const DocumentChunk = require('../../models/DocumentChunk');
+const TopicMap = require('../../models/TopicMap');
 const env = require('../../config/env');
 const { getEmbeddingProvider, cosine } = require('../embedding');
 const logger = require('../../utils/logger');
@@ -14,7 +15,22 @@ async function retrieve({ userId, query, topK = env.TOP_K, topicMapId, documentI
   const scope = { user: userId, category: 'study_material' };
   if (documentIds?.length) scope._id = { $in: documentIds };
   if (topicMapId) scope.topicMap = topicMapId;
-  const docs = await Document.find({ ...scope, status: 'ready' }).select('originalName').lean();
+  const demoMap = topicMapId
+    ? await TopicMap.findOne({ _id: topicMapId, user: userId }).select('demoKey subject').lean()
+    : null;
+  const ownedDocs = await Document.find({ ...scope, status: 'ready' }).select('originalName').lean();
+  let demoDocs = [];
+  if (env.DEMO_WORKSPACE_ENABLED && demoMap?.demoKey === 'dbms' && demoMap.subject === 'DBMS') {
+    const sampleFilter = {
+      isDemo: true,
+      demoKey: 'dbms-study-material',
+      category: 'study_material',
+      status: 'ready',
+    };
+    if (documentIds?.length) sampleFilter._id = { $in: documentIds };
+    demoDocs = await Document.find(sampleFilter).select('originalName').lean();
+  }
+  const docs = [...ownedDocs, ...demoDocs];
   let uploadedStudyDocumentCount;
   let scopedStudyDocumentCount;
   if (isDev) {
@@ -48,7 +64,10 @@ async function retrieve({ userId, query, topK = env.TOP_K, topicMapId, documentI
     throw new Error(`Embedding provider "${provider.model}" returned an invalid query vector`);
   }
 
-  const chunkScope = { user: userId, document: { $in: docs.map((d) => d._id) } };
+  const chunkScope = {
+    document: { $in: docs.map((d) => d._id) },
+    $or: [{ user: userId }, { user: null }],
+  };
   let storedChunkStats;
   if (isDev) {
     [storedChunkStats] = await DocumentChunk.aggregate([
