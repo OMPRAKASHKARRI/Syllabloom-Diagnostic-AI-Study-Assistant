@@ -199,7 +199,7 @@ intellina-mern/
 
 Make sure you have the following installed:
 
-- Node.js 20.16+
+- Node.js 24 LTS (recommended; Node.js 22.13+ on the 22.x line is also supported)
 - npm
 - MongoDB Atlas account or a MongoDB instance
 - Groq API key
@@ -208,17 +208,19 @@ Make sure you have the following installed:
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/OMPRAKASHKARRI/intellina-mern.git
+git clone https://github.com/OMPRAKASHKARRI/Diagnostic-AI-Study-Assistant.git syllabloom
 
-cd intellina-mern
+cd syllabloom/intellina-mern
 ```
 
 ### 2. Install Backend Dependencies
 
 ```bash
 cd backend
-npm install
+ONNXRUNTIME_NODE_INSTALL=skip npm ci
 ```
+
+The embedding service uses the CPU execution provider. The ONNX install flag skips downloading optional accelerator binaries; the CPU runtime ships in the package. In PowerShell use `$env:ONNXRUNTIME_NODE_INSTALL = "skip"` before running `npm ci`.
 
 ### 3. Configure Backend Environment Variables
 
@@ -249,7 +251,7 @@ Open another terminal:
 
 ```bash
 cd frontend
-npm install
+npm ci
 ```
 
 ### 6. Configure Frontend Environment Variables
@@ -257,10 +259,10 @@ npm install
 Create a `.env` file inside the frontend directory.
 
 ```env
-VITE_API_URL=http://localhost:5000
+VITE_API_URL=
 ```
 
-Use the API URL format expected by the frontend API configuration.
+Leave this empty for local development: the Vite proxy forwards /api to http://localhost:5000. If you use a direct backend URL instead, include the /api suffix.
 
 ### 7. Start the Frontend
 
@@ -302,7 +304,13 @@ The planned deployment architecture is:
 
 Production deployment requires configuring the appropriate environment variables, frontend API URL, backend CORS settings, database network access, and document storage.
 
-The backend requires Node.js 20.16+ (22.3+ is recommended). Configure the Render service to use a supported Node.js version and install the backend dependencies from `backend/package-lock.json` when deploying.
+Use Node.js 24 LTS on both Render and Vercel. The minimum supported runtime is stated in the package engines: Node.js 22.13+ on the 22.x line or Node.js 24+. Install dependencies using `npm ci` to honor the committed lockfiles.
+
+Set the Vercel root directory to `intellina-mern/frontend`, build command `npm run build`, output directory `dist`, and production `VITE_API_URL=https://diagnostic-ai-study-assistant.onrender.com/api` (adjust if the backend domain changes). Set the Render root directory to `intellina-mern/backend`, build command `npm ci --omit=dev`, and start command `npm start`. Set `ONNXRUNTIME_NODE_INSTALL=skip` in Render before the build to avoid unnecessary accelerator downloads. Use `/health` for the backend health check. Set `NODE_ENV=production`, `CLIENT_ORIGIN=https://diagnostic-ai-study-assistant.vercel.app` (or the actual HTTPS frontend origin), and the private `MONGODB_URI`, `JWT_SECRET`, and `GROQ_API_KEY` in Render. Use the actual configured Groq model and keep the embedding provider/model consistent with stored vectors.
+
+**Document persistence:** local file storage on an ephemeral Render filesystem is not durable. Configure a persistent volume with `STORAGE_DIR` pointing to its mounted path, or use private S3-compatible storage with `STORAGE_PROVIDER=s3`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `S3_ENDPOINT` when required by your provider. Existing files are not automatically migrated when storage providers change; preserve or copy existing object keys before switching, or re-upload missing files. Never expose credentials in frontend environment variables.
+
+**Pre-release verification:** run backend tests against an isolated test database (the integration suite drops that database), and test login, document processing, subject-scoped AI tutoring, quizzes, and revision persistence locally before deploying dependency upgrades. Run the frontend production build with the real HTTPS API origin. Never point `MONGODB_URI_TEST` at a production database.
 
 ## 🎯 Project Goals
 

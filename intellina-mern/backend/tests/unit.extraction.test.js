@@ -56,11 +56,15 @@ const pdfRegressionSamples = [
   'DBMS_Syllabus_Fixed.pdf',
   'DBMS_Study_Material.pdf',
 ];
-const regressionTest = process.env.PDF_REGRESSION_FIXTURE_DIR ? it.each(pdfRegressionSamples) : it.skip.each(pdfRegressionSamples);
-
-regressionTest('extracts supplied PDF regression sample %s', async (filename) => {
-  const buffer = fs.readFileSync(path.join(process.env.PDF_REGRESSION_FIXTURE_DIR, filename));
-  const result = await extractText(buffer, filename);
-  expect(result.pageCount).toBeGreaterThan(0);
-  expect(result.text.length).toBeGreaterThan(30);
-});
+for (const filename of pdfRegressionSamples) {
+  const fixture = process.env.PDF_REGRESSION_FIXTURE_DIR
+    ? path.join(process.env.PDF_REGRESSION_FIXTURE_DIR, filename)
+    : null;
+  const regressionTest = fixture && fs.existsSync(fixture) ? it : it.skip;
+  regressionTest(`extracts supplied PDF regression sample ${filename}`, async () => {
+    const buffer = fs.readFileSync(fixture);
+    const result = await extractText(buffer, filename);
+    expect(result.pageCount).toBeGreaterThan(0);
+    expect(result.text.length).toBeGreaterThan(30);
+  });
+}
