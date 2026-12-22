@@ -7,6 +7,10 @@ const documentSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
     isDemo: { type: Boolean, default: false, index: true },
     demoKey: { type: String, enum: ['dbms-syllabus', 'dbms-study-material', 'dbms-past-paper'] },
+    // Internal seed ownership and index version; never included in API responses.
+    demoSeedLeaseId: { type: String, select: false },
+    demoSeedLeaseUntil: { type: Date, select: false },
+    demoIndexSignature: { type: String, select: false },
     originalName: { type: String, required: true },
     category: { type: String, enum: CATEGORIES, required: true },
     mimeType: String,

@@ -3,7 +3,7 @@ const app = require('./app');
 const { connectDB } = require('./config/db');
 const { recoverInterruptedDocuments } = require('./services/document/processor');
 const logger = require('./utils/logger');
-const { initializeDemoWorkspace } = require('./services/demoWorkspace');
+const { startDemoWorkspace } = require('./services/demoWorkspace');
 
 async function main() {
   await connectDB(env.MONGODB_URI);
@@ -11,11 +11,7 @@ async function main() {
   if (recovered) logger.warn(`Marked ${recovered} interrupted document(s) as failed`);
 
   const server = app.listen(env.PORT, () => logger.info(`Syllabloom API listening on :${env.PORT} (${env.NODE_ENV})`));
-  if (env.DEMO_WORKSPACE_ENABLED) {
-    setImmediate(() => initializeDemoWorkspace().catch((error) => {
-      logger.error('Demo workspace initialization failed; normal API service remains available:', error);
-    }));
-  }
+  const stopDemoWorkspace = startDemoWorkspace();
   // Keep-alive must exceed the proxy's idle timeout (Render/most load balancers: 60s) or idle sockets get
   // reset mid-request, which surfaces as ECONNRESET on the client.
   server.keepAliveTimeout = 65 * 1000;
@@ -24,6 +20,7 @@ async function main() {
 
   const shutdown = (sig) => {
     logger.info(`${sig} received, shutting down`);
+    stopDemoWorkspace();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(1), 10000).unref();
   };

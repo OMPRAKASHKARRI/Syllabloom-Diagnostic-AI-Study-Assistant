@@ -364,7 +364,7 @@ describe('DBMS demo workspace', () => {
   let dbmsMapA, dbmsMapB;
 
   it('seeds the shared PDF resources once and reuses their embeddings', async () => {
-    const { initializeDemoWorkspace, DEMO_PROCESSING_STALE_MS } = require('../src/services/demoWorkspace');
+    const { initializeDemoWorkspace, DEMO_SEED_LEASE_MS } = require('../src/services/demoWorkspace');
     const { recoverInterruptedDocuments } = require('../src/services/document/processor');
     const { getEmbeddingProvider } = require('../src/services/embedding');
     const { extractText } = require('../src/services/document/extractor');
@@ -400,12 +400,12 @@ describe('DBMS demo workspace', () => {
         $set: {
           status: 'processing',
           analysisStatus: 'processing',
-          updatedAt: new Date(Date.now() - DEMO_PROCESSING_STALE_MS - 1000),
+          updatedAt: new Date(),
         },
       }
     );
-    expect(await recoverInterruptedDocuments()).toBe(1);
-    expect(await Document.findById(syllabus._id)).toMatchObject({ status: 'failed', analysisStatus: 'processing' });
+    expect(await recoverInterruptedDocuments()).toBe(0);
+    expect(await Document.findById(syllabus._id)).toMatchObject({ status: 'processing', analysisStatus: 'processing' });
 
     const provider = getEmbeddingProvider();
     const embed = jest.spyOn(provider, 'embed');
@@ -415,9 +415,10 @@ describe('DBMS demo workspace', () => {
     const resources = await Document.find({ isDemo: true }).sort({ demoKey: 1 });
     expect(resources).toHaveLength(3);
     expect(resources.every((document) => document.status === 'ready')).toBe(true);
-    expect(resources.every((document) => document.chunkCount > 0)).toBe(true);
+    expect(resources.find((document) => document.demoKey === 'dbms-study-material').chunkCount).toBeGreaterThan(0);
+    expect(resources.find((document) => document.demoKey === 'dbms-past-paper').chunkCount).toBe(0);
     expect(await mongoose.model('DocumentChunk').countDocuments({ user: null })).toBeGreaterThan(0);
-    expect(embed).toHaveBeenCalledTimes(2);
+    expect(embed).toHaveBeenCalledTimes(1);
     expect(llm.chatCompletion).not.toHaveBeenCalled();
     const recoveredSyllabus = resources.find((document) => document.demoKey === 'dbms-syllabus');
     expect(recoveredSyllabus).toMatchObject({ status: 'ready', analysisStatus: 'none', chunkCount: preservedChunkCount });
@@ -430,15 +431,19 @@ describe('DBMS demo workspace', () => {
     const recentPaper = resources.find((document) => document.demoKey === 'dbms-past-paper');
     await Document.collection.updateOne(
       { _id: recentPaper._id },
-      { $set: { status: 'processing', updatedAt: new Date() } }
+      { $set: { status: 'processing', updatedAt: new Date(), demoSeedLeaseId: 'active-worker',
+        demoSeedLeaseUntil: new Date(Date.now() + DEMO_SEED_LEASE_MS) } }
     );
     expect(await recoverInterruptedDocuments()).toBe(0);
+    expect(await initializeDemoWorkspace()).toMatchObject({ ready: 2, deferred: 1, failed: 0 });
     expect((await Document.findById(recentPaper._id)).status).toBe('processing');
-    await Document.collection.updateOne({ _id: recentPaper._id }, { $set: { status: 'ready' } });
+    await Document.collection.updateOne({ _id: recentPaper._id }, { $set: { demoSeedLeaseUntil: new Date(Date.now() - 1000) } });
 
-    await initializeDemoWorkspace();
+    expect(await initializeDemoWorkspace()).toMatchObject({ ready: 3, deferred: 0, failed: 0 });
+    expect((await Document.findById(recentPaper._id)).status).toBe('ready');
+    expect((await Document.findById(recentPaper._id).select('+demoSeedLeaseId +demoSeedLeaseUntil')).demoSeedLeaseId).toBeUndefined();
     expect(await Document.countDocuments({ isDemo: true })).toBe(3);
-    expect(embed).toHaveBeenCalledTimes(2);
+    expect(embed).toHaveBeenCalledTimes(1);
     embed.mockRestore();
   });
 
