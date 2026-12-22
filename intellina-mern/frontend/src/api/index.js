@@ -15,6 +15,21 @@ export const documentsApi = {
     d(api.post('/documents', formData, { onUploadProgress: (e) => e.total && onProgress?.(Math.round((e.loaded / e.total) * 100)) })),
   reprocess: (id) => d(api.post(`/documents/${id}/reprocess`)),
   remove: (id) => d(api.delete(`/documents/${id}`)),
+  downloadDemo: async (key) => {
+    const response = await api.get(`/demo/resources/${key}/download`, { responseType: 'blob' });
+    const url = URL.createObjectURL(response.data);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = response.headers['content-disposition']?.match(/filename="([^"]+)"/)?.[1] || `${key}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  },
+};
+export const demoApi = {
+  resources: () => d(api.get('/demo/resources')),
+  activate: () => d(api.post('/demo/activate')),
 };
 export const topicMapApi = {
   list: () => d(api.get('/topic-maps')),

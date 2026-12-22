@@ -9,6 +9,7 @@ const { analyseSyllabus } = require('./ai/syllabusAnalyzer');
 async function generateForDocument(userId, documentId) {
   const doc = await Document.findOne({ _id: documentId, user: userId }).select('+text');
   if (!doc) throw new AppError(404, 'Document not found');
+  if (doc.isDemo) throw new AppError(403, 'Shared demo documents cannot be reprocessed');
   if (doc.category !== 'syllabus') throw new AppError(400, 'Topic maps can only be generated from a syllabus');
   if (doc.status !== 'ready' || !doc.text) throw new AppError(409, 'The document is still processing or failed to process');
 

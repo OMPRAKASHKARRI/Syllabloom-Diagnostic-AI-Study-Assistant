@@ -13,6 +13,7 @@ const quiz = require('../controllers/quizController');
 const gap = require('../controllers/gapReportController');
 const rev = require('../controllers/revisionController');
 const analytics = require('../controllers/analyticsController');
+const demo = require('../controllers/demoController');
 
 const r = express.Router();
 
@@ -25,6 +26,11 @@ r.post('/auth/logout', requireAuth, auth.logout);
 
 // everything below requires a valid session
 r.use(requireAuth);
+
+// Shared demo resources are visible only to authenticated users.
+r.get('/demo/resources', demo.list);
+r.get('/demo/resources/:key/download', demo.download);
+r.post('/demo/activate', demo.activate);
 
 // documents
 r.post('/documents', uploadLimiter, uploadMw, validate(s.uploadBody), docs.upload);

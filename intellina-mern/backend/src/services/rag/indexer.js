@@ -4,7 +4,7 @@ const { getEmbeddingProvider } = require('../embedding');
 const { chunkPages } = require('./chunking');
 
 /** Chunks, embeds and stores a document's text. Replaces any previous chunks. Returns the chunk count. */
-async function indexDocument({ userId, documentId, pages, isPdf }) {
+async function indexDocument({ userId, documentId, pages, isPdf, beforeWrite }) {
   const chunks = chunkPages(pages, { size: env.CHUNK_SIZE, overlap: env.CHUNK_OVERLAP });
   if (!chunks.length) return 0;
   const provider = getEmbeddingProvider();
@@ -19,7 +19,9 @@ async function indexDocument({ userId, documentId, pages, isPdf }) {
   )) {
     throw new Error(`Embedding provider "${provider.model}" returned invalid or inconsistent vectors`);
   }
+  if (beforeWrite) await beforeWrite();
   await DocumentChunk.deleteMany({ document: documentId });
+  if (beforeWrite) await beforeWrite();
   await DocumentChunk.insertMany(
     chunks.map((c, i) => ({
       user: userId, document: documentId, index: c.index, text: c.text,

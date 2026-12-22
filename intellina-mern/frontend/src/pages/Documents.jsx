@@ -10,6 +10,7 @@ import {
   FileText,
   Files,
   Loader2,
+  Download,
   RefreshCw,
   Search,
   Trash2,
@@ -34,6 +35,7 @@ const STATUS_STYLES = {
   processing: { label: 'Processing', icon: Loader2, className: 'bg-amber-50 text-amber-700 ring-amber-200' },
   pending: { label: 'Pending', icon: AlertCircle, className: 'bg-slate-100 text-slate-600 ring-slate-200' },
   failed: { label: 'Failed', icon: AlertCircle, className: 'bg-rose-50 text-rose-700 ring-rose-200' },
+  unavailable: { label: 'Unavailable', icon: AlertCircle, className: 'bg-slate-100 text-slate-600 ring-slate-200' },
 };
 
 function DocumentStatus({ status }) {
@@ -91,7 +93,19 @@ function ProcessingDetails({ document, onRetry, busy }) {
   );
 }
 
-function DocumentActions({ document, busy, onRetry, onDelete }) {
+function DocumentActions({ document, busy, onRetry, onDelete, onDownload }) {
+  if (document.isDemo) {
+    return (
+      <button
+        type="button"
+        onClick={onDownload}
+        disabled={document.status === 'unavailable'}
+        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:border-teal-200 hover:bg-teal-50 hover:text-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <Download size={14} aria-hidden="true" /> Download
+      </button>
+    );
+  }
   return (
     <div className="flex items-center gap-2">
       {document.status === 'failed' && (
@@ -136,6 +150,7 @@ function DocumentSkeleton() {
 export default function Documents() {
   const toast = useToast();
   const [category, setCategory] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -171,12 +186,14 @@ export default function Documents() {
   const filteredDocuments = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     return documents.filter((document) => {
+      if (sourceFilter === 'samples' && !document.isDemo) return false;
+      if (sourceFilter === 'uploads' && document.isDemo) return false;
       if (category && document.category !== category) return false;
       if (!query) return true;
       return [document.originalName, document.topicMap?.subject, document.category]
         .some((value) => value?.toLocaleLowerCase().includes(query));
     });
-  }, [documents, category, search]);
+  }, [documents, category, search, sourceFilter]);
 
   const act = async (id, action, successMessage) => {
     setBusyId(id);
@@ -212,6 +229,11 @@ export default function Documents() {
     () => topicMapApi.generate(document._id),
     'Topic map generation started',
   );
+  const downloadDemo = (document) => act(
+    document._id,
+    () => documentsApi.downloadDemo(document.demoKey),
+    'Sample resource downloaded',
+  );
 
   const renderDocumentInfo = (document) => (
     <div className="flex min-w-0 items-start gap-3">
@@ -221,7 +243,15 @@ export default function Documents() {
           : <File size={19} aria-hidden="true" />}
       </span>
       <div className="min-w-0">
-        <p className="truncate font-semibold text-slate-900" title={document.originalName}>{document.originalName}</p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <p className="truncate font-semibold text-slate-900" title={document.originalName}>{document.originalName}</p>
+          {document.isDemo && (
+            <>
+              <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-700">Sample</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">Read-only</span>
+            </>
+          )}
+        </div>
         <p className="mt-1 truncate text-xs text-slate-500">
           {document.topicMap?.subject ? `Subject: ${document.topicMap.subject}` : 'No subject linked'}
         </p>
@@ -232,7 +262,10 @@ export default function Documents() {
   const renderProcessing = (document) => (
     <div>
       <DocumentStatus status={document.status} />
-      {document.category === 'syllabus' && document.status === 'ready' && (
+      {document.isDemo && document.category === 'syllabus' && document.status === 'ready' && (
+        <p className="mt-2 text-xs text-slate-500">A predefined DBMS map is available when you explore the demo.</p>
+      )}
+      {!document.isDemo && document.category === 'syllabus' && document.status === 'ready' && (
         <div className="mt-2 text-xs">
           {document.analysisStatus === 'processing' && (
             <span className="inline-flex items-center gap-1.5 text-amber-700">
@@ -259,6 +292,7 @@ export default function Documents() {
       busy={busyId === document._id}
       onRetry={() => retryDocument(document)}
       onDelete={() => setDeleteTarget(document)}
+      onDownload={() => downloadDemo(document)}
     />
   );
 
@@ -324,6 +358,30 @@ export default function Documents() {
 
           <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5" aria-label="Search and filter documents">
             <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex flex-wrap gap-2" aria-label="Filter by source">
+                {[
+                  ['all', 'All Documents'],
+                  ['samples', 'Sample Resources'],
+                  ['uploads', 'My Uploads'],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={sourceFilter === value}
+                    onClick={() => setSourceFilter(value)}
+                    className={`min-h-10 rounded-xl px-3 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                      sourceFilter === value
+                        ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200'
+                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    {label}
+                    <span className={`ml-2 rounded-md px-1.5 py-0.5 text-[11px] ${sourceFilter === value ? 'bg-white/80 text-teal-800' : 'bg-slate-100 text-slate-500'}`}>
+                      {value === 'all' ? documents.length : documents.filter((document) => (value === 'samples' ? document.isDemo : !document.isDemo)).length}
+                    </span>
+                  </button>
+                ))}
+              </div>
               <div className="flex flex-wrap gap-2" aria-label="Filter by category">
                 {CATEGORIES.map(({ value, label, shortLabel, icon: Icon }) => {
                   const count = value ? documents.filter((document) => document.category === value).length : documents.length;
@@ -379,7 +437,7 @@ export default function Documents() {
               <span className="grid size-12 place-items-center rounded-2xl bg-slate-100 text-slate-500"><Search size={21} aria-hidden="true" /></span>
               <h2 className="mt-4 text-lg font-semibold text-[#0F172A]">No matching documents</h2>
               <p className="mt-1 text-sm text-slate-500">Try another search or category filter.</p>
-              <button type="button" onClick={() => { setSearch(''); setCategory(''); }} className="mt-4 min-h-10 rounded-xl px-3 text-sm font-semibold text-teal-700 hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
+              <button type="button" onClick={() => { setSearch(''); setCategory(''); setSourceFilter('all'); }} className="mt-4 min-h-10 rounded-xl px-3 text-sm font-semibold text-teal-700 hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
                 Clear filters
               </button>
             </section>
@@ -429,7 +487,7 @@ export default function Documents() {
                       busy={busyId === document._id}
                       onRetry={() => retryTopicMap(document)}
                     />
-                    {document.category === 'syllabus' && document.status === 'ready' && document.analysisStatus && (
+                    {!document.isDemo && document.category === 'syllabus' && document.status === 'ready' && document.analysisStatus && (
                       <p className="mt-2 text-xs text-slate-500">
                         Topic map: {document.analysisStatus === 'ready'
                           ? <Link className="font-semibold text-teal-700 hover:underline" to="/topic-map">Ready</Link>

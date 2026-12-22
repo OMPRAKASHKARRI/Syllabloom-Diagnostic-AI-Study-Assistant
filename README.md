@@ -68,6 +68,11 @@ Instead of providing generic AI responses, Syllabloom uses uploaded study materi
 - Tracks quiz results and topic-level progress.
 - Provides a centralized view of the student's preparation.
 
+### 10. DBMS Demo Workspace
+- Includes a shared DBMS syllabus, study guide, and practice paper for authenticated users.
+- Builds a private, predefined DBMS topic map when a user selects **Explore DBMS**.
+- Keeps demo documents read-only and isolates each user's conversations, quizzes, attempts, and learning analytics.
+
 ## 🛠️ Tech Stack
 
 | Category | Technologies |
@@ -290,6 +295,7 @@ http://localhost:5000
 - Environment variables are used for sensitive configuration.
 - API keys and database credentials must never be committed to GitHub.
 - Uploaded documents and their associated data should be handled securely.
+- Shared demo PDFs are served only through authenticated API routes; keep `backend/assets/demo` inside the deployed backend package.
 
 ## ☁️ Deployment
 
@@ -309,6 +315,10 @@ Use Node.js 24 LTS on both Render and Vercel. The minimum supported runtime is s
 Set the Vercel root directory to `intellina-mern/frontend`, build command `npm run build`, output directory `dist`, and production `VITE_API_URL=https://diagnostic-ai-study-assistant.onrender.com/api` (adjust if the backend domain changes). Set the Render root directory to `intellina-mern/backend`, build command `npm ci --omit=dev`, and start command `npm start`. Set `ONNXRUNTIME_NODE_INSTALL=skip` in Render before the build to avoid unnecessary accelerator downloads. Use `/health` for the backend health check. Set `NODE_ENV=production`, `CLIENT_ORIGIN=https://diagnostic-ai-study-assistant.vercel.app` (or the actual HTTPS frontend origin), and the private `MONGODB_URI`, `JWT_SECRET`, and `GROQ_API_KEY` in Render. Use the actual configured Groq model and keep the embedding provider/model consistent with stored vectors.
 
 **Document persistence:** local file storage on an ephemeral Render filesystem is not durable. Configure a persistent volume with `STORAGE_DIR` pointing to its mounted path, or use private S3-compatible storage with `STORAGE_PROVIDER=s3`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `S3_ENDPOINT` when required by your provider. Existing files are not automatically migrated when storage providers change; preserve or copy existing object keys before switching, or re-upload missing files. Never expose credentials in frontend environment variables.
+
+**Demo workspace initialization:** `DEMO_WORKSPACE_ENABLED` defaults to `true`; set it to `false` to disable the demo API and dashboard card. After the API begins listening and connects to MongoDB, it asynchronously seeds three shared DBMS document records using the existing PDF extraction service. Only the study material needs embeddings for retrieval; the syllabus uses a predefined map, and the past paper uses extracted text. Legacy sample documents stuck in Processing are recovered automatically, without deleting existing documents or user learning data. Active seed leases prevent another backend instance from claiming an in-progress resource; expired leases are retried automatically. Background retries back off up to five minutes if initialization fails. The predefined DBMS topic map is created per user only after activation and does not call Groq. Seed progress (including a final per-pass ready/deferred/failed count) and errors are logged and do not stop normal API startup; check the authenticated Document Library for resource status. MongoDB must permit collection/index creation and writes for the backend's database user. Include `backend/assets/demo/*.pdf` in every deployment artifact; no demo documents need to be copied into per-user upload storage or public web hosting.
+
+Local test accounts can use the dashboard's **Explore DBMS** card or browse **Document Library → Sample Resources** to download the PDFs. Shared records are read-only; sample material is included in retrieval and paper analysis only for an activated DBMS topic map.
 
 **Pre-release verification:** run backend tests against an isolated test database (the integration suite drops that database), and test login, document processing, subject-scoped AI tutoring, quizzes, and revision persistence locally before deploying dependency upgrades. Run the frontend production build with the real HTTPS API origin. Never point `MONGODB_URI_TEST` at a production database.
 

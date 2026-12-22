@@ -13,7 +13,7 @@ const { generateForDocument } = require('../topicMapService');
  */
 async function processDocument(documentId) {
   const doc = await Document.findById(documentId).select('+text');
-  if (!doc) return;
+  if (!doc || doc.isDemo) return;
   try {
     doc.status = 'processing';
     doc.error = undefined;
@@ -55,13 +55,13 @@ async function processDocument(documentId) {
   }
 }
 
-/** On boot, anything still 'processing' was interrupted by a restart. */
+/** On boot, recover private uploads. Shared demo records are recovered by the leased seed job. */
 async function recoverInterruptedDocuments() {
   const res = await Document.updateMany(
-    { status: 'processing' },
+    { status: 'processing', isDemo: { $ne: true } },
     { status: 'failed', error: 'Processing was interrupted by a server restart. Use "Retry" to process it again.' }
   );
-  await Document.updateMany({ analysisStatus: 'processing' }, { analysisStatus: 'failed', analysisError: 'Interrupted by a server restart. Retry topic analysis.' });
+  await Document.updateMany({ analysisStatus: 'processing', isDemo: { $ne: true } }, { analysisStatus: 'failed', analysisError: 'Interrupted by a server restart. Retry topic analysis.' });
   return res.modifiedCount;
 }
 

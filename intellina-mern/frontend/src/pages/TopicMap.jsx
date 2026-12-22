@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
@@ -103,6 +103,8 @@ function TopicProgress({ result }) {
 
 export default function TopicMap() {
   const toast = useToast();
+  const [searchParams] = useSearchParams();
+  const requestedMapId = searchParams.get('topicMapId');
   const [subject, setSubject] = useState('');
   const [open, setOpen] = useState({});
   const [busy, setBusy] = useState(false);
@@ -124,10 +126,10 @@ export default function TopicMap() {
   useEffect(() => {
     if (mapsState.loading || mapsState.error) return;
     if (!topicMaps.some((map) => map._id === subject)) {
-      setSubject(topicMaps[0]?._id || '');
+      setSubject(topicMaps.find((map) => map._id === requestedMapId)?._id || topicMaps[0]?._id || '');
       setOpen({});
     }
-  }, [mapsState.loading, mapsState.error, topicMaps, subject]);
+  }, [mapsState.loading, mapsState.error, topicMaps, subject, requestedMapId]);
 
   const mapState = useAsync(async () => {
     if (!subject) return null;
@@ -218,7 +220,7 @@ export default function TopicMap() {
             Explore the units and topics extracted from your syllabus. Quiz results and past-paper weightage are shown as separate learning signals.
           </p>
         </div>
-        {map?.document?._id && (
+        {map?.document?._id && !map.demoKey && (
           <button type="button" onClick={regenerate} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-teal-200 hover:bg-teal-50 hover:text-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:opacity-60">
             {busy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
             {busy ? 'Regenerating…' : 'Regenerate topic map'}

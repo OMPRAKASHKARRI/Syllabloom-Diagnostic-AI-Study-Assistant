@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -20,16 +21,20 @@ import {
   BookOpen,
   CalendarCheck,
   ClipboardCheck,
+  Database,
   FileText,
   Files,
   MessageSquare,
   Target,
   TrendingUp,
   Upload,
+  Loader2,
 } from 'lucide-react';
-import { analyticsApi } from '../api';
+import { analyticsApi, demoApi } from '../api';
+import { errorMessage } from '../api/client';
 import useAsync from '../hooks/useAsync';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { Badge, Card, ProgressBar } from '../components/ui';
 import { LEVEL_COLOR, fmtDate, pct } from '../utils/format';
 
@@ -616,7 +621,28 @@ function RecentAttempts({ attempts }) {
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const [activatingDemo, setActivatingDemo] = useState(false);
   const { data: d, loading, error, reload } = useAsync(() => analyticsApi.dashboard(), []);
+  const demoState = useAsync(() => demoApi.resources(), []);
+  const demo = demoState.data?.resources?.find((resource) => resource.demoKey === 'dbms-syllabus');
+  useEffect(() => {
+    if (demo?.status !== 'processing') return undefined;
+    const timer = setInterval(() => demoState.reload(true), 3000);
+    return () => clearInterval(timer);
+  }, [demo?.status, demoState.reload]);
+  const activateDemo = async () => {
+    setActivatingDemo(true);
+    try {
+      const { topicMap } = await demoApi.activate();
+      navigate(`/topic-map?topicMapId=${encodeURIComponent(topicMap._id)}`);
+    } catch (requestError) {
+      toast.error(errorMessage(requestError));
+    } finally {
+      setActivatingDemo(false);
+    }
+  };
 
   if (loading) return <DashboardSkeleton />;
   if (error) return <DashboardError message={error} onRetry={reload} />;
@@ -731,6 +757,39 @@ export default function Dashboard() {
           >
             Upload syllabus <ArrowRight size={16} aria-hidden="true" />
           </Link>
+        </section>
+      )}
+
+      {demoState.data?.enabled && (
+        <section className="flex flex-col gap-5 overflow-hidden rounded-3xl border border-cyan-100 bg-gradient-to-br from-white via-cyan-50/70 to-teal-50 p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div className="flex items-start gap-4">
+            <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white text-teal-700 shadow-sm ring-1 ring-teal-100">
+              <Database size={22} aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-landing text-lg font-semibold text-[#0F172A]">Explore the DBMS demo workspace</h2>
+                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                  demo?.status === 'ready' ? 'bg-emerald-50 text-emerald-700' : demo?.status === 'processing' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'
+                }`}>
+                  {demoState.loading ? 'Checking resources' : demo?.status === 'ready' ? 'Ready' : demo?.status === 'processing' ? 'Preparing' : 'Unavailable'}
+                </span>
+              </div>
+              <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
+                Explore a sample DBMS syllabus, study material, and practice paper in your own private topic workspace.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={activateDemo}
+            disabled={activatingDemo || demo?.status !== 'ready'}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#115E59] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {activatingDemo ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <BookOpen size={16} aria-hidden="true" />}
+            {activatingDemo ? 'Opening workspace…' : 'Explore DBMS'}
+            {!activatingDemo && <ArrowRight size={15} aria-hidden="true" />}
+          </button>
         </section>
       )}
 
