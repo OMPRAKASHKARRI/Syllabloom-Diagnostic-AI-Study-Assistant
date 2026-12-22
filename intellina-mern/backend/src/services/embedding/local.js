@@ -6,8 +6,9 @@ let extractorPromise;
 async function getExtractor() {
   if (!extractorPromise) {
     extractorPromise = (async () => {
-      const { pipeline } = await import('@xenova/transformers');
-      return pipeline('feature-extraction', env.EMBEDDING_MODEL);
+      const { pipeline } = await import('@huggingface/transformers');
+      // Match the previous Xenova default (quantized model, CPU) to keep stored vectors compatible.
+      return pipeline('feature-extraction', env.EMBEDDING_MODEL, { dtype: 'q8', device: 'cpu' });
     })().catch((e) => {
       extractorPromise = undefined; // allow retry on next call
       throw new AppError(503, `Could not load the local embedding model "${env.EMBEDDING_MODEL}". The first run needs internet access to download it. (${e.message})`);

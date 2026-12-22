@@ -52,8 +52,8 @@ async function extractPdf(buffer) {
   } catch (error) {
     throw pdfReadError(error);
   } finally {
-    if (document) await document.destroy();
-    else if (loadingTask) await loadingTask.destroy();
+    // PDF.js 6 exposes teardown on the loading task, including for successful reads.
+    if (loadingTask) await loadingTask.destroy();
   }
   return { pages: pages.map(cleanText), pageCount: pages.length };
 }
