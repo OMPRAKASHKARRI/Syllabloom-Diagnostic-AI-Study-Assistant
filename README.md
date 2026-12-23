@@ -70,7 +70,7 @@ Instead of providing generic AI responses, Syllabloom uses uploaded study materi
 
 ### 10. DBMS Demo Workspace
 - Includes a shared DBMS syllabus, study guide, and practice paper for authenticated users.
-- Builds a private, predefined DBMS topic map when a user selects **Explore DBMS**.
+- Builds a private, predefined DBMS topic map when a user selects **Explore DBMS**. After activation, AI Tutor searches the sample study material both in **All subjects** and when the demo DBMS subject is selected, while unrelated subjects remain isolated.
 - Keeps demo documents read-only and isolates each user's conversations, quizzes, attempts, and learning analytics.
 
 ## 🛠️ Tech Stack
