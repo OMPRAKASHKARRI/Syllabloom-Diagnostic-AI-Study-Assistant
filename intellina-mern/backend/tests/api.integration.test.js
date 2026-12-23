@@ -525,7 +525,40 @@ describe('DBMS demo workspace', () => {
     expect((await mongoose.model('Document').findById(syllabus._id)).status).toBe('ready');
   });
 
-  it('retrieves shared material only for the selected DBMS map and includes the sample paper in DBMS analysis', async () => {
+  it('lets a new demo-only user ask DBMS questions in All subjects after activation', async () => {
+    const reg = await request(app).post('/api/auth/register').send({
+      name: 'Demo Only', email: 'demo-only@example.com', password: 'password123',
+    });
+    expect(reg.status).toBe(201);
+    const token = reg.body.token;
+    const question = 'A DBMS is software that lets users define, create, query, update and administer databases';
+    const before = await request(app).post('/api/tutor/ask').set(auth(token)).send({
+      question, topicMapId: null,
+    });
+    expect(before.body.insufficientContext).toBe(true);
+    expect(before.body.sources).toEqual([]);
+
+    const activation = await request(app).post('/api/demo/activate').set(auth(token));
+    expect(activation.status).toBe(200);
+    const selected = await request(app).post('/api/tutor/ask').set(auth(token)).send({
+      question, topicMapId: activation.body.topicMap._id,
+    });
+    expect(selected.status).toBe(200);
+    expect(selected.body.insufficientContext).toBe(false);
+
+    const allSubjects = await request(app).post('/api/tutor/ask').set(auth(token)).send({
+      question, conversationId: selected.body.conversationId, topicMapId: null,
+    });
+    expect(allSubjects.status).toBe(200);
+    expect(allSubjects.body.insufficientContext).toBe(false);
+    expect(allSubjects.body.sources.length).toBeGreaterThan(0);
+    expect(allSubjects.body.sources.every((source) => source.documentName === 'DBMS Study Material.pdf')).toBe(true);
+
+    const convo = await request(app).get(`/api/tutor/conversations/${selected.body.conversationId}`).set(auth(token));
+    expect(convo.body.conversation.topicMap).toBeFalsy();
+  });
+
+  it('keeps shared material out of unrelated subjects and includes the sample paper in DBMS analysis', async () => {
     const { retrieve } = require('../src/services/rag/retriever');
     const alice = await mongoose.model('User').findOne({ email: A.email });
     const unrelated = await retrieve({ userId: alice._id, query: 'ACID transactions', topicMapId: mapId, minScore: -1 });

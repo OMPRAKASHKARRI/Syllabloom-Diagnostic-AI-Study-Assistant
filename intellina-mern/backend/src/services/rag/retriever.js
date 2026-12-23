@@ -7,7 +7,8 @@ const logger = require('../../utils/logger');
 
 /**
  * Cosine-similarity retrieval over chunks stored in MongoDB (computed in Node – NOT Atlas Vector Search).
- * Scope: the user's ready study materials, optionally narrowed by subject (topicMapId) or explicit documentIds.
+ * Scope: the user's ready study materials and activated sample material,
+ * optionally narrowed by subject (topicMapId) or explicit documentIds.
  * Returns [{ chunkId, text, score, documentId, documentName, chunkIndex, page }] sorted by score desc.
  */
 async function retrieve({ userId, query, topK = env.TOP_K, topicMapId, documentIds, minScore = -1 }) {
@@ -15,8 +16,13 @@ async function retrieve({ userId, query, topK = env.TOP_K, topicMapId, documentI
   const scope = { user: userId, category: 'study_material' };
   if (documentIds?.length) scope._id = { $in: documentIds };
   if (topicMapId) scope.topicMap = topicMapId;
-  const demoMap = topicMapId
-    ? await TopicMap.findOne({ _id: topicMapId, user: userId }).select('demoKey subject').lean()
+  // All subjects includes the activated DBMS demo, not only the user's uploads.
+  // A specific subject still admits shared material only for its own demo map.
+  const demoMap = env.DEMO_WORKSPACE_ENABLED
+    ? await TopicMap.findOne(topicMapId
+      ? { _id: topicMapId, user: userId }
+      : { user: userId, demoKey: 'dbms', subject: 'DBMS' }
+    ).select('demoKey subject').lean()
     : null;
   const ownedDocs = await Document.find({ ...scope, status: 'ready' }).select('originalName').lean();
   let demoDocs = [];
